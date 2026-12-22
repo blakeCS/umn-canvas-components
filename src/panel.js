@@ -99,6 +99,7 @@
     '.pick-item img { width: 44px; height: 44px; object-fit: cover; flex-shrink: 0; border-radius: 3px; background: #eceef1; }',
     '.pick-item small { display: block; font-size: 11px; color: #7a5b2f; }',
     '.mine { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }',
+    '.mine.copy { margin: 0 0 12px; }',
     '.status { min-height: 18px; padding: 6px 12px 0; font-size: 12px; color: #2c5c2b; }',
     '.status.warn { color: #a12622; }',
     '.body { flex: 1; overflow-y: auto; padding: 10px 12px 16px; }',
@@ -221,7 +222,9 @@
 
   function context() {
     const m = root.location.pathname.match(/\/courses\/(\d+)/);
-    return { origin: root.location.origin, courseId: m ? m[1] : '' };
+    return { origin: root.location.origin, courseId: m ? m[1] : '',
+      // The test page sets BK_FAKE_PATH to stand in for a Canvas page address.
+      path: page.BK_FAKE_PATH || root.location.pathname };
   }
 
   function applyOutlines() {
@@ -714,9 +717,9 @@
       const tpl = BK.templates[view.id];
       body.append(el('h2', { textContent: tpl.name + ' page' }));
       BK.templateParts(view.id).forEach(function (part) {
-        body.append(BK.form.build(part.component, values[part.key], Object.assign({
+        body.append(withCopy(part.component, values[part.key], BK.form.build(part.component, values[part.key], Object.assign({
           headingTag: 'h3', title: part.title, resetTo: function () { return BK.partDefaults(part); },
-        }, opts)));
+        }, opts))));
       });
     } else {
       if (view.editing) {
@@ -729,10 +732,10 @@
             'Something was added or changed inside this component that the form cannot keep exactly. ' +
             'After Update, check the component in the page. Undo reverses the update.' }));
         }
-        body.append(BK.form.build(view.id, view.values, opts));
+        body.append(withCopy(view.id, view.values, BK.form.build(view.id, view.values, opts)));
         return;
       }
-      body.append(BK.form.build(view.id, values[view.id], opts));
+      body.append(withCopy(view.id, values[view.id], BK.form.build(view.id, values[view.id], opts)));
       const id = view.id;
       const name = BK.components[id].name;
       const keep = el('button', { type: 'button', className: 'small', textContent: 'Save as my starting content' });
@@ -792,6 +795,57 @@
     return request;
   }
 
+  // The saved content of one course page, read as the signed-in teacher.
+  function pageBody(slug) {
+    const ctx = context();
+    if (typeof page.BK_FAKE_API === 'function') {
+      return Promise.resolve(page.BK_FAKE_API('/pages/' + slug)).then(function (p) { return (p && p.body) || ''; });
+    }
+    return root.fetch(ctx.origin + '/api/v1/courses/' + ctx.courseId + '/pages/' + encodeURIComponent(slug),
+      { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (res) {
+      if (!res.ok) throw new Error('Canvas answered with error ' + res.status + '.');
+      return res.text().then(function (text) { return JSON.parse(text.replace(/^while\(1\);/, '')).body || ''; });
+    });
+  }
+
+  // A component whose definition has `copyFrom` (the step tracker) gets a
+  // button in its form. The teacher picks a course page, the component reads
+  // its own settings from that page's content, and the form shows them.
+  function copyRow(id, target) {
+    const spec = BK.components[id].copyFrom;
+    if (!spec) return null;
+    const b = el('button', { type: 'button', className: 'small', textContent: spec.label });
+    b.addEventListener('click', function () {
+      const from = view;
+      go({ kind: 'picker', from: from, scroll: ui.body.scrollTop, image: false, only: 'Pages', copy: true,
+        heading: spec.label, label: BK.components[id].name,
+        set: function (value, item) {
+          pageBody(item.slug).then(function (html) {
+            // Parsed in a separate document, so the page's images do not load.
+            const other = new root.DOMParser().parseFromString(html, 'text/html').body;
+            const got = spec.read(other, context());
+            if (!got) return say('"' + item.title + '" has nothing to copy for ' + BK.components[id].name + '.', true);
+            Object.assign(target, got.values);
+            if (view === from) {
+              const top = ui.body.scrollTop;
+              renderBody();
+              ui.body.scrollTop = top;
+            }
+            say(got.message + (from.editing ? ' Choose Update to change the page.' : ''));
+          }, function (err) {
+            say('That page could not be read. ' + (err && err.message ? err.message : ''), true);
+          });
+        } });
+    });
+    return el('div', { className: 'mine copy' }, [b]);
+  }
+  // Puts the copy button above the first field of a built form.
+  function withCopy(id, target, box) {
+    const row = copyRow(id, target);
+    if (row) box.insertBefore(row, box.querySelector('.field'));
+    return box;
+  }
+
   function pickerTabs(image) {
     const ctx = context();
     const base = ctx.origin + '/courses/' + ctx.courseId;
@@ -800,7 +854,7 @@
     if (image) return [images];
     return [
       { name: 'Pages', path: '/pages?per_page=100&sort=title',
-        item: function (p) { return { title: p.title, value: p.html_url, note: p.published === false ? 'Not published' : '' }; } },
+        item: function (p) { return { title: p.title, value: p.html_url, slug: p.url, note: p.published === false ? 'Not published' : '' }; } },
       { name: 'Assignments', path: '/assignments?per_page=100&order_by=name',
         item: function (a) { return { title: a.name, value: a.html_url, note: a.published === false ? 'Not published' : '' }; } },
       { name: 'Files', path: '/files?per_page=100&sort=updated_at&order=desc',
@@ -818,10 +872,10 @@
 
   function renderPicker() {
     const body = ui.body;
-    const tabs = pickerTabs(view.image);
+    const tabs = pickerTabs(view.image).filter(function (t) { return !view.only || t.name === view.only; });
     let current = tabs[0];
     let query = '';
-    body.append(el('h2', { textContent: view.image ? 'Choose a course image' : 'Choose from this course' }),
+    body.append(el('h2', { textContent: view.heading || (view.image ? 'Choose a course image' : 'Choose from this course') }),
       el('p', { className: 'desc', textContent: 'For: ' + view.label }));
     const tabRow = el('div', { className: 'tabs' });
     const search = el('input', { type: 'text', className: 'search', placeholder: 'Search by name' });
@@ -831,10 +885,10 @@
 
     function choose(item) {
       const request = view;
-      request.set(item.value);
       go(request.from);
       ui.body.scrollTop = request.scroll || 0;
-      say('Filled in the address for "' + item.title + '".');
+      say(request.copy ? 'Reading "' + item.title + '"…' : 'Filled in the address for "' + item.title + '".');
+      request.set(item.value, item);
     }
     function draw(items) {
       list.textContent = '';

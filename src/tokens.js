@@ -11,7 +11,7 @@
 (function (root) {
   const BK = (root.BK = root.BK || {});
 
-  BK.version = '0.1.0';
+  BK.version = '0.2.0';
 
   BK.umn = {
     maroon: '#7a0019',        // course frame and actions: header band, buttons, current step, heading icons

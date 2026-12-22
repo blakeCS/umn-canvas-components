@@ -85,14 +85,25 @@
 
   // Sample answers in place of the Canvas API, so the course picker can be
   // tried on this page. Nothing here is real course data.
+  // Stands in for the address of the Canvas page being edited.
+  window.BK_FAKE_PATH = '/courses/1/pages/n-dot-1-2-explore-second-step/edit';
   window.BK_FAKE_API = function (path) {
     const box = function (color) {
       return 'data:image/svg+xml,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44"><rect width="44" height="44" fill="' + color + '"/></svg>');
     };
+    // One page's content. The first sample page holds a step tracker built by
+    // hand, in the form the live course pages use; the second holds none.
+    if (path === '/pages/n-dot-1-1-explore-first-step') return { body:
+      '<div id="dp-wrapper" class="dp-wrapper"><nav style="background: #f9f7f6;" aria-label="Explore progress"><ol>' +
+      '<li><a href="https://canvas.test/courses/1/pages/n-dot-1-1-explore-first-step"><span class="phpally-ignore">1</span> First Step</a></li>' +
+      '<li><a href="https://canvas.test/courses/1/pages/n-dot-1-2-explore-second-step"><span class="phpally-ignore">2</span> Second Step</a></li>' +
+      '<li><a href="https://canvas.test/courses/1/pages/n-dot-1-3-explore-third-step"><span class="phpally-ignore">3</span> Third &amp; Last Step</a></li>' +
+      '</ol></nav><p>Text</p></div>' };
+    if (path.indexOf('/pages/') === 0) return { body: '<p>A page with no tracker.</p>' };
     if (path.indexOf('/pages') === 0) return [
-      { title: 'Unit 4 Homepage', html_url: 'https://canvas.test/courses/1/pages/unit-4-homepage', published: true },
-      { title: 'Lab safety', html_url: 'https://canvas.test/courses/1/pages/lab-safety', published: false },
+      { title: 'N.1.1 Explore - First Step', url: 'n-dot-1-1-explore-first-step', html_url: 'https://canvas.test/courses/1/pages/n-dot-1-1-explore-first-step', published: true },
+      { title: 'Lab safety', url: 'lab-safety', html_url: 'https://canvas.test/courses/1/pages/lab-safety', published: false },
     ];
     if (path.indexOf('/assignments') === 0) return [
       { name: 'Essay draft', html_url: 'https://canvas.test/courses/1/assignments/101', published: true },

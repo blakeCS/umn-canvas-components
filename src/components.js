@@ -167,6 +167,42 @@
         itemDefault: { title: '[Step Title]', url: '' },
         default: [{ title: '[Step 1 Title]', url: '' }, { title: '[Step 2 Title]', url: '' }, { title: '[Step 3 Title]', url: '' }] },
     ],
+    // The form offers to copy the steps from the tracker on another page, so
+    // the titles and addresses are typed once for a section. `body` holds the
+    // other page's content. It reads a tracker this panel inserted and also
+    // one built by hand in the same form: a <nav> holding a list of links.
+    copyFrom: {
+      label: 'Copy the steps from another page',
+      read: function (body, ctx) {
+        const navs = Array.prototype.slice.call(body.querySelectorAll('nav'));
+        const nav = navs.filter(function (n) { return n.getAttribute('data-bk') === 'tracker'; })[0] ||
+          navs.filter(function (n) { return n.querySelectorAll('ol > li > a').length >= 2; })[0];
+        if (!nav) return null;
+        const steps = Array.prototype.slice.call(nav.querySelectorAll('ol > li > a'), 0, 6).map(function (a) {
+          // The link's text without the numbered or checked circle before it.
+          const copy = a.cloneNode(true);
+          if (copy.firstElementChild) copy.removeChild(copy.firstElementChild);
+          return { title: copy.textContent.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(), url: a.getAttribute('href') || '' };
+        });
+        if (steps.length < 2) return null;
+        const slug = function (address) {
+          const m = /\/pages\/([^/?#]+)/.exec(String(address || ''));
+          return m ? decodeURIComponent(m[1]).toLowerCase() : '';
+        };
+        const here = slug(ctx && ctx.path);
+        let current = 0;
+        steps.forEach(function (s, i) { if (here && slug(s.url) === here) current = i + 1; });
+        const values = { steps: steps };
+        if (nav.getAttribute('aria-label')) values.label = nav.getAttribute('aria-label');
+        if (current) values.current = String(current);
+        return {
+          values: values,
+          message: 'Copied ' + steps.length + ' steps. ' + (current
+            ? 'Current step set to ' + current + ', the step that links to this page.'
+            : 'No step links to the page you are editing, so choose the current step.'),
+        };
+      },
+    },
     render: function (v, ctx) {
       const current = Number(v.current) || 1;
       const dotBase = 'display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; ' +
